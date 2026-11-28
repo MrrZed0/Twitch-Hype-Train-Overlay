@@ -1,0 +1,1760 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hype Train Overlay + Customizer</title>
+<style>
+  /* ============================= BASE ============================= */
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:transparent;font-family:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+  body.config{background:#0a0c12;color:#e5e9f0}
+
+  /* ============================= OVERLAY ============================= */
+  /* In OBS mode #stage fills the viewport. In config mode it's a preview box. */
+  #stage{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+  body.config #stage{position:relative;inset:auto;width:100%;height:340px;border-radius:12px;
+    background:
+      linear-gradient(45deg,#1a1d26 25%,transparent 25%,transparent 75%,#1a1d26 75%),
+      linear-gradient(45deg,#1a1d26 25%,transparent 25%,transparent 75%,#1a1d26 75%),
+      #141720;
+    background-size:24px 24px;background-position:0 0,12px 12px;
+    border:1px solid #262b38;overflow:hidden}
+
+  /* #htPos owns placement + scale; #ht owns the enter/exit animation.
+     Keeping them on separate elements stops the inline positioning transform
+     from clobbering the show/hide transition. */
+  #htPos{position:absolute;transform-origin:top left}
+  #ht{
+    /* everything below is driven by CSS vars written from the config */
+    width:var(--w,420px);
+    font-family:var(--font,inherit);
+    font-size:var(--fs,16px);
+    color:var(--text,#fff);
+    background:var(--panelBg,rgba(11,15,26,.82));
+    border:var(--borderW,1px) solid var(--borderC,rgba(255,255,255,.10));
+    border-radius:var(--radius,14px);
+    padding:var(--pad,14px);
+    backdrop-filter:blur(var(--blur,6px));
+    box-shadow:var(--shadow,0 10px 30px rgba(0,0,0,.45));
+    opacity:0;transform:translateY(-10px) scale(.98);
+    transition:opacity .35s ease,transform .35s cubic-bezier(.22,1.2,.36,1);
+    will-change:opacity,transform;
+  }
+  #ht.show{opacity:1;transform:none}
+  #ht.flat{backdrop-filter:none}
+  #ht.outline{text-shadow:
+      0 1px 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.8),
+      -1px 0 0 rgba(0,0,0,.6),1px 0 0 rgba(0,0,0,.6),0 -1px 0 rgba(0,0,0,.6),0 1px 0 rgba(0,0,0,.6)}
+
+  /* header row */
+  .ht-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .ht-badge{
+    flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    min-width:2.9em;padding:.28em .45em;border-radius:calc(var(--radius,14px) * .55);
+    background:var(--badgeBg,#9146ff);color:var(--badgeText,#fff);
+    font-weight:900;line-height:1;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+  .ht-badge .lab{font-size:.52em;letter-spacing:.14em;opacity:.85;font-weight:700;margin-bottom:.18em}
+  .ht-badge .num{font-size:1.5em;font-weight:900;letter-spacing:-.02em}
+  .ht-titles{flex:1 1 auto;min-width:0}
+  .ht-title{font-weight:var(--titleW,800);letter-spacing:var(--titleLS,.09em);
+    text-transform:var(--titleTT,uppercase);font-size:1.02em;line-height:1.15;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--titleC,#fff)}
+  .ht-sub{display:flex;gap:.55em;align-items:baseline;flex-wrap:wrap;
+    font-size:.74em;color:var(--sub,#aab3c5);margin-top:.28em;line-height:1.2}
+  .ht-sub .dot{opacity:.4}
+  .ht-type{flex:0 0 auto;font-size:.62em;font-weight:900;letter-spacing:.12em;text-transform:uppercase;
+    padding:.32em .6em;border-radius:999px;background:var(--typeBg,rgba(255,255,255,.12));color:var(--typeC,#fff)}
+  .ht-timer{flex:0 0 auto;font-variant-numeric:tabular-nums;font-weight:800;font-size:.82em;
+    color:var(--timerC,#fff);background:var(--timerBg,rgba(0,0,0,.28));
+    padding:.22em .5em;border-radius:7px;letter-spacing:.02em}
+
+  /* bar */
+  .ht-track{position:relative;width:100%;height:var(--barH,18px);border-radius:var(--barR,999px);
+    background:var(--trackC,rgba(255,255,255,.12));overflow:hidden;
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.4)}
+  .ht-fill{position:absolute;inset:0 auto 0 0;width:0%;border-radius:var(--barR,999px);
+    background:linear-gradient(90deg,var(--fill1,#9146ff),var(--fill2,#2de2e6));
+    box-shadow:var(--barGlow,0 0 12px rgba(145,70,255,.65));
+    transition:width .55s cubic-bezier(.2,.9,.25,1)}
+  #ht.stripes .ht-fill::after{content:"";position:absolute;inset:0;border-radius:inherit;
+    background-image:linear-gradient(115deg,rgba(255,255,255,.22) 25%,transparent 25%,transparent 50%,
+      rgba(255,255,255,.22) 50%,rgba(255,255,255,.22) 75%,transparent 75%);
+    background-size:1.6em 1.6em;animation:ht-flow .9s linear infinite}
+  @keyframes ht-flow{from{background-position:0 0}to{background-position:1.6em 0}}
+  .ht-ticks{position:absolute;inset:0;display:flex;pointer-events:none}
+  .ht-ticks i{flex:1 1 0;border-right:1px solid var(--tickC,rgba(0,0,0,.28))}
+  .ht-ticks i:last-child{border-right:0}
+  .ht-pctin{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-size:calc(var(--barH,18px) * .62);font-weight:900;letter-spacing:.02em;
+    color:var(--pctInC,#fff);text-shadow:0 1px 2px rgba(0,0,0,.7)}
+
+  /* footer row */
+  .ht-foot{display:flex;align-items:baseline;gap:.55em;margin-top:.55em;font-size:.74em;
+    color:var(--sub,#aab3c5);flex-wrap:wrap}
+  .ht-foot b{color:var(--text,#fff);font-weight:800}
+  .ht-pct{margin-left:auto;font-weight:900;font-size:1.05em;color:var(--pctC,#fff);font-variant-numeric:tabular-nums}
+
+  /* effects */
+  #ht.pop{animation:ht-pop .45s ease}
+  @keyframes ht-pop{0%{transform:scale(1)}35%{transform:scale(1.035)}100%{transform:scale(1)}}
+  #ht.levelup{animation:ht-lv .9s ease}
+  @keyframes ht-lv{
+    0%{box-shadow:0 0 0 0 var(--badgeBg,#9146ff),0 10px 30px rgba(0,0,0,.45)}
+    40%{box-shadow:0 0 0 10px rgba(145,70,255,0),0 10px 30px rgba(0,0,0,.45);transform:scale(1.05)}
+    100%{box-shadow:var(--shadow);transform:scale(1)}}
+  #ht.mile .ht-fill{animation:ht-mile .7s ease}
+  @keyframes ht-mile{0%,100%{filter:none}45%{filter:brightness(1.75) saturate(1.3)}}
+
+  /* ============================= CONFIG UI ============================= */
+  #panel{display:none}
+  body.config #panel{display:block;max-width:1180px;margin:0 auto;padding:22px 20px 80px}
+  h1{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
+  .lede{color:#8e97a9;font-size:13px;margin:0 0 18px;line-height:1.55}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:#10131c;border:1px solid #232834;border-radius:12px;padding:14px 16px;margin-bottom:16px}
+  .card>h2{font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:#7f8aa0;margin:0 0 12px;font-weight:800}
+  .row{display:flex;align-items:center;gap:10px;margin-bottom:9px}
+  .row>label{flex:0 0 42%;font-size:12.5px;color:#aab3c5;line-height:1.3}
+  .row>.ctl{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px}
+  input[type=text],input[type=number],input[type=password],select,textarea{
+    width:100%;background:#0a0d14;border:1px solid #2a3140;color:#e5e9f0;border-radius:8px;
+    padding:7px 9px;font-size:12.5px;font-family:inherit}
+  textarea{min-height:58px;resize:vertical;line-height:1.5}
+  input[type=color]{width:38px;height:30px;padding:2px;background:#0a0d14;border:1px solid #2a3140;border-radius:8px}
+  input[type=range]{width:100%;accent-color:#9146ff}
+  input[type=checkbox]{width:16px;height:16px;accent-color:#9146ff}
+  .val{flex:0 0 46px;text-align:right;font-size:11.5px;color:#7f8aa0;font-variant-numeric:tabular-nums}
+  .hint{font-size:11.5px;color:#6d7689;margin:-3px 0 10px;line-height:1.5}
+  code{background:#0a0d14;border:1px solid #242b38;border-radius:4px;padding:1px 5px;font-size:11.5px;color:#b8c2d6}
+  button{background:#9146ff;color:#fff;border:0;border-radius:8px;padding:8px 13px;font-size:12.5px;
+    font-weight:700;cursor:pointer;font-family:inherit}
+  button:hover{filter:brightness(1.1)}
+  button.sec{background:#222838;color:#d6dce8}
+  button.ghost{background:transparent;border:1px solid #2d3444;color:#aab3c5}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;
+    padding:3px 9px;border-radius:999px;letter-spacing:.04em}
+  .pill.on{background:#10381f;color:#5ee08a;border:1px solid #1d6a3a}
+  .pill.off{background:#381010;color:#ff8f8f;border:1px solid #6a1d1d}
+  .pill.warn{background:#3a2d10;color:#ffd166;border:1px solid #6e561d}
+  .pill.idle{background:#1a1f2b;color:#8e97a9;border:1px solid #2a3140}
+  #log{background:#070a10;border:1px solid #222836;border-radius:8px;padding:9px;height:170px;
+    overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.65;color:#9aa4b8}
+  #log .e{color:#ff9d9d}#log .w{color:#ffd166}#log .s{color:#6ee7a0}#log .c{color:#8ab4ff}
+  .chatprev{background:#18181b;border:1px solid #2a2a2e;border-radius:8px;padding:10px;font-size:12.5px;line-height:1.6}
+  .chatprev .ann{border-left:4px solid #9146ff;padding:7px 10px;background:#1f1f23;border-radius:5px;
+    color:#efeff1;word-break:break-word;white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+  .chatprev .meta{color:#7f8aa0;font-size:10.5px;margin-top:6px}
+  details{margin-bottom:16px}
+  summary{cursor:pointer;color:#aab3c5;font-size:12.5px;font-weight:700;padding:4px 0}
+  .warnbox{background:#2a1f0a;border:1px solid #6e561d;color:#ffd79a;border-radius:8px;
+    padding:10px 12px;font-size:12px;line-height:1.6;margin-bottom:14px}
+  .okbox{background:#0c2318;border:1px solid #1d6a3a;color:#9ff0c0;border-radius:8px;
+    padding:10px 12px;font-size:12px;line-height:1.6;margin-bottom:14px}
+  .urlout{width:100%;background:#070a10;border:1px solid #242b38;color:#8ab4ff;border-radius:8px;
+    padding:8px;font-family:ui-monospace,Menlo,monospace;font-size:11px;word-break:break-all;min-height:52px}
+  ol.steps{margin:0 0 6px;padding-left:20px;font-size:12.5px;color:#aab3c5;line-height:1.85}
+  ol.steps code{white-space:nowrap}
+  .scopes{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+</style>
+</head>
+<body>
+
+<!-- ======================= THE OVERLAY ITSELF ======================= -->
+<div id="stage">
+ <div id="htPos">
+  <div id="ht">
+    <div class="ht-head">
+      <div class="ht-badge" id="htBadge"><span class="lab">LVL</span><span class="num" id="htLevel">1</span></div>
+      <div class="ht-titles">
+        <div class="ht-title" id="htTitle">HYPE TRAIN</div>
+        <div class="ht-sub" id="htSub"></div>
+      </div>
+      <div class="ht-type" id="htType">GOLDEN KAPPA</div>
+      <div class="ht-timer" id="htTimer">4:58</div>
+    </div>
+    <div class="ht-track">
+      <div class="ht-fill" id="htFill"></div>
+      <div class="ht-ticks" id="htTicks"></div>
+      <div class="ht-pctin" id="htPctIn"></div>
+    </div>
+    <div class="ht-foot" id="htFoot"></div>
+  </div>
+ </div>
+</div>
+
+<!-- ======================= CUSTOMIZER PANEL ======================= -->
+<div id="panel">
+  <h1>Hype Train overlay &amp; customizer</h1>
+  <p class="lede">
+    Live Twitch Hype Train overlay for OBS, plus chat announcements. Connect once below, style it live,
+    then copy the OBS URL. Takes its data either from <b>Streamer.bot</b> (nothing to authorise here)
+    or from Twitch's EventSub v2 directly.
+  </p>
+
+  <div id="authBox"></div>
+
+  <div class="grid">
+    <div>
+      <!-- SOURCE PICKER -->
+      <div class="card">
+        <h2>1 &middot; Where the data comes from</h2>
+        <div class="row">
+          <label>Data source</label>
+          <div class="ctl">
+            <select id="srcPick">
+              <option value="streamerbot">Streamer.bot (no Twitch keys needed)</option>
+              <option value="twitch">Twitch directly (own client ID + token)</option>
+            </select>
+          </div>
+        </div>
+        <div class="hint" id="srcHint"></div>
+      </div>
+
+      <!-- STREAMER.BOT -->
+      <div class="card" id="cardSb">
+        <h2>1a &middot; Streamer.bot</h2>
+        <ol class="steps">
+          <li>In Streamer.bot: <b>Servers/Clients &rarr; WebSocket Server</b> &rarr; tick <b>Enabled</b>. Note the address and port.</li>
+          <li>For chat posts, make an action named <b>Hype Chat</b> with one sub-action
+              (<b>Twitch &rarr; Chat &rarr; Send Announcement</b>, or Send Message) whose text is <code>%message%</code>.
+              No trigger needed &mdash; the overlay calls it directly.</li>
+          <li>Press <b>Connect</b> below.</li>
+        </ol>
+        <div id="formSb"></div>
+        <div class="btns">
+          <button id="btnSbConnect">Connect</button>
+          <button id="btnSbDisconnect" class="ghost">Disconnect</button>
+          <button id="btnSbActions" class="sec">List actions</button>
+        </div>
+        <div class="hint" style="margin-top:9px">
+          Streamer.bot must be <b>v1.0.2 or newer</b> &mdash; that's the release that moved Hype Train
+          events to Twitch's v2 API. On older builds no hype train events arrive at all.
+        </div>
+        <details style="margin-top:6px">
+          <summary>Last hype train event received (field inspector)</summary>
+          <div class="urlout" id="sbRaw" style="margin-top:8px">Nothing yet. Press a test button in Streamer.bot, or wait for a real train.</div>
+          <div class="hint" style="margin-top:8px">The overlay auto-detects the fields below. If any read
+            <b>not found</b> during a real train, type the correct key name from the payload above.</div>
+          <div id="formMap"></div>
+          <div class="scopes" id="mapStatus"></div>
+        </details>
+      </div>
+
+      <!-- CONNECTION -->
+      <div class="card" id="cardTwitch">
+        <h2>1b &middot; Twitch (direct)</h2>
+        <ol class="steps">
+          <li>Create an app at <code>dev.twitch.tv/console/apps</code> (OAuth Redirect URL: <code>http://localhost:3000</code>, type: Public/Other).</li>
+          <li>Paste its <b>Client ID</b> below and press <b>Get token</b>. Approve on Twitch.</li>
+          <li>You land on a dead page &mdash; copy the whole URL from the address bar and paste it in <b>Token</b>.</li>
+        </ol>
+        <div class="row"><label>Client ID <span style="opacity:.6">(for Get token)</span></label>
+          <div class="ctl"><input type="text" id="authClientId" placeholder="your app's client id" spellcheck="false"></div></div>
+        <div class="row"><label>Token <span style="opacity:.6">(or paste the whole redirect URL)</span></label>
+          <div class="ctl"><input type="password" id="authToken" placeholder="oauth token" spellcheck="false"></div></div>
+        <div class="btns">
+          <button id="btnAuthUrl" class="sec">Get token</button>
+          <button id="btnValidate">Validate &amp; save</button>
+          <button id="btnShowTok" class="ghost">Show</button>
+          <button id="btnConnect">Connect</button>
+          <button id="btnDisconnect" class="ghost">Disconnect</button>
+        </div>
+        <div class="scopes" id="scopeList"></div>
+      </div>
+
+      <!-- CHAT -->
+      <div class="card">
+        <h2>2 &middot; Chat messages</h2>
+        <div id="formChat"></div>
+        <h2 style="margin-top:16px">Chat preview</h2>
+        <div class="chatprev" id="chatPrev"></div>
+        <div class="btns" style="margin-top:10px">
+          <button id="btnTestChat" class="sec">Send test to chat now</button>
+        </div>
+        <div class="hint" style="margin-top:8px">
+          Placeholders: <code>{level}</code> <code>{nextlevel}</code> <code>{percent}</code> <code>{bar}</code>
+          <code>{progress}</code> <code>{goal}</code> <code>{total}</code> <code>{top}</code> <code>{topamount}</code>
+          <code>{toptype}</code> <code>{timeleft}</code> <code>{typelabel}</code> <code>{channel}</code>
+          <code>{athlevel}</code> <code>{athtotal}</code>
+        </div>
+      </div>
+
+      <!-- STATUS -->
+      <div class="card">
+        <h2>Status</h2>
+        <div class="row" style="margin-bottom:12px">
+          <div class="ctl" style="flex-wrap:wrap;gap:6px">
+            <span class="pill idle" id="pillWs">socket: idle</span>
+            <span class="pill idle" id="pillSubs">subs: 0/3</span>
+            <span class="pill idle" id="pillTrain">no train</span>
+            <span class="pill idle" id="pillChat">chat: off</span>
+          </div>
+        </div>
+        <div id="log"></div>
+        <div class="btns" style="margin-top:9px">
+          <button id="btnClearLog" class="ghost">Clear log</button>
+          <button id="btnApiTest" class="ghost">Test API access</button>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <!-- SIMULATOR -->
+      <div class="card">
+        <h2>3 &middot; Test without a real train</h2>
+        <div class="btns">
+          <button id="simStart">Start train</button>
+          <button id="simAdd" class="sec">+12%</button>
+          <button id="simLevel" class="sec">Level up</button>
+          <button id="simMile" class="sec">Jump to 50%</button>
+          <button id="simEnd" class="ghost">End</button>
+          <button id="simLoop" class="ghost">Auto demo</button>
+        </div>
+        <div class="hint" style="margin-top:9px">
+          Simulated events only drive the overlay. They post to chat only if
+          <b>Allow chat during tests</b> is on, so you can restyle mid-stream without spamming.
+        </div>
+      </div>
+
+      <!-- LAYOUT / STYLE -->
+      <div class="card"><h2>4 &middot; Layout</h2><div id="formLayout"></div></div>
+      <div class="card"><h2>5 &middot; Style</h2><div id="formStyle"></div></div>
+      <div class="card"><h2>6 &middot; What to show</h2><div id="formShow"></div></div>
+    </div>
+  </div>
+
+  <!-- OBS -->
+  <div class="card">
+    <h2>7 &middot; Add to OBS</h2>
+    <ol class="steps">
+      <li>Save this file somewhere permanent (not Downloads/Temp).</li>
+      <li>OBS &rarr; <b>+</b> &rarr; <b>Browser</b>. Leave <b>Local file</b> <u>unchecked</u> and paste the URL below into <b>URL</b>
+          (Local file mode strips the settings from the URL).</li>
+      <li>Width 1920, Height 1080. Tick <b>Shutdown source when not visible</b> = <u>off</u> so the socket stays connected.</li>
+      <li>Restyling later: change settings here, press <b>Copy OBS URL</b> again, paste into the source, press <b>Refresh</b>.</li>
+    </ol>
+    <div class="btns" style="margin-bottom:9px">
+      <button id="btnObsUrl">Copy OBS URL</button>
+      <button id="btnOpenOverlay" class="sec">Preview overlay in new tab</button>
+      <button id="btnExport" class="ghost">Export settings</button>
+      <button id="btnImport" class="ghost">Import settings</button>
+      <button id="btnReset" class="ghost">Reset to defaults</button>
+    </div>
+    <div class="urlout" id="obsUrl">Press &ldquo;Copy OBS URL&rdquo;.</div>
+    <div class="warnbox" style="margin-top:12px" id="obsWarn"></div>
+  </div>
+
+  <details>
+    <summary>Troubleshooting</summary>
+    <div class="card" style="margin-top:9px">
+      <div class="hint" style="font-size:12.5px;color:#aab3c5">
+        <p><b>Streamer.bot: socket won't connect.</b> Check <b>Servers/Clients &rarr; WebSocket Server</b> is Enabled and the host/port here match. If OBS is on another PC, set the server's host to <code>0.0.0.0</code> and point this at that PC's LAN address.</p>
+        <p><b>Streamer.bot: connects but no hype train events.</b> You're probably below v1.0.2 &mdash; that release moved Hype Train to Twitch's v2 API, and v1 stopped working. Update Streamer.bot, then re-authorise Twitch so the new scopes apply.</p>
+        <p><b>Streamer.bot: chat posts do nothing.</b> The action name here must match the action in Streamer.bot exactly. Press <b>List actions</b> to see the names it reports. Also confirm the sub-action's message is <code>%message%</code> (or whatever you set as the argument name).</p>
+        <p><b>Streamer.bot: closed with code 4009.</b> Wrong or missing WebSocket password.</p>
+        <p><b>Streamer.bot: fields read &ldquo;not found&rdquo;.</b> Open the field inspector, look at the real payload, and type the correct key names into the override boxes.</p>
+        <p><b>&ldquo;subs: 0/3&rdquo; with a 403.</b> The token is missing <code>channel:read:hype_train</code>. Re-run Get token.</p>
+        <p><b>&ldquo;Failed to fetch&rdquo; / network error.</b> Some builds block API calls from <code>file://</code> pages. Serve the folder instead:
+        run <code>python -m http.server 3000</code> in the file's folder, then use <code>http://localhost:3000/hypetrain-overlay.html</code> everywhere (including as your app's redirect URL).</p>
+        <p><b>Chat posts fail with 401.</b> Announcements need <code>moderator:manage:announcements</code>; plain messages need <code>user:write:chat</code>. Both are requested by Get token.</p>
+        <p><b>Nothing happens during a real train.</b> Hype Trains only exist on Affiliate/Partner channels, and the token must belong to the broadcaster &mdash; not a mod or bot account.</p>
+        <p><b>Overlay is invisible in OBS.</b> It's hidden while no train is running. Turn on <b>Show while idle</b> to position it, then turn it off.</p>
+        <p><b>Token expired.</b> Implicit-flow tokens last about 60 days. Re-run Get token, validate, copy the OBS URL again.</p>
+      </div>
+    </div>
+  </details>
+</div>
+
+<script>
+"use strict";
+/* =========================================================================
+   Twitch Hype Train overlay for OBS
+   - EventSub v2 over WebSocket (v1 was retired by Twitch)
+   - Rehydrates mid-train via Get Hype Train Status
+   - Posts chat announcements on start, at % milestones, level-ups and end
+   ========================================================================= */
+
+/* ----------------------------- config schema ----------------------------- */
+const DEFAULTS = {
+  // where the data comes from: "streamerbot" (no Twitch keys) or "twitch" (direct EventSub)
+  source:"streamerbot",
+
+  // --- Streamer.bot mode ---
+  sbHost:"127.0.0.1", sbPort:8080, sbEndpoint:"/", sbPassword:"",
+  sbChatVia:"action",          // "action" = DoAction (supports announcements) | "sendmessage" = direct
+  sbActionName:"Hype Chat", sbArgName:"message",
+  sbPlatform:"twitch", sbAsBot:true,
+  // optional manual field overrides if auto-detection misses
+  mapLevel:"", mapProgress:"", mapGoal:"", mapTotal:"",
+
+  // --- direct Twitch mode (filled by Validate) ---
+  token:"", clientId:"", userId:"", login:"",
+
+  // layout
+  anchor:"top-left", offsetX:28, offsetY:28, width:430, scale:1,
+
+  // style
+  googleFont:"",
+  font:"Inter, 'Segoe UI', system-ui, sans-serif",
+  fontSize:16,
+  titleText:"HYPE TRAIN",
+  titleCase:"uppercase", titleWeight:800, titleSpacing:9,
+  textColor:"#ffffff", subColor:"#aab3c5", titleColor:"#ffffff",
+  panelColor:"#0b0f1a", panelOpacity:82, panelBlur:6, panelRadius:14, panelPad:14,
+  borderColor:"#ffffff", borderOpacity:12, borderWidth:1, shadow:true, textOutline:true,
+  badgeColor:"#9146ff", badgeTextColor:"#ffffff",
+  barHeight:18, barRadius:999, trackColor:"#ffffff", trackOpacity:12,
+  fillFrom:"#9146ff", fillTo:"#2de2e6", barGlow:true, barStripes:true,
+  barTicks:0, pctInside:false,
+  tintByType:true,
+
+  // visibility
+  showWhenIdle:false, showTitle:true, showLevel:true, showTimer:true, showPercent:true,
+  showPoints:true, showTop:true, showType:true, showATH:false, showShared:true,
+  hideAfterEnd:8,
+
+  // chat
+  chatEnabled:true, chatMode:"announcement", announceColor:"purple",
+  allowChatInTest:false, chatMinGap:5,
+  onStart:true,
+  startTpl:"🚂 HYPE TRAIN STARTED! Level {level} — cheer or sub to keep it rolling! {bar} {percent}%",
+  onMilestone:true, milestones:"50",
+  milestoneTpl:"🚂 Hype Train is at {percent}% of Level {level} — {bar} {progress}/{goal} points. Push it!",
+  onLevelUp:true,
+  levelUpTpl:"🚂 LEVEL {level} REACHED! {bar} {percent}% toward Level {nextlevel}. Top: {top} ({topamount})",
+  onEnd:true,
+  endTpl:"🚂 Hype Train ended at Level {level} with {total} total points. Thank you all! Top contributor: {top}",
+  barFilled:"█", barEmpty:"░", barLen:20, barLeft:"[", barRight:"]"
+};
+
+const FONTS = [
+  ["Inter, 'Segoe UI', system-ui, sans-serif","Inter / system sans"],
+  ["'Segoe UI', Tahoma, sans-serif","Segoe UI"],
+  ["Impact, 'Arial Black', sans-serif","Impact (chunky)"],
+  ["'Trebuchet MS', sans-serif","Trebuchet"],
+  ["Georgia, 'Times New Roman', serif","Georgia (serif)"],
+  ["ui-monospace, Menlo, Consolas, monospace","Monospace"],
+  ["Verdana, Geneva, sans-serif","Verdana"]
+];
+
+const FIELDS = {
+  layout:[
+    {k:"anchor",t:"select",l:"Corner",o:[["top-left","Top left"],["top-center","Top center"],["top-right","Top right"],
+      ["mid-left","Middle left"],["mid-center","Center"],["mid-right","Middle right"],
+      ["bottom-left","Bottom left"],["bottom-center","Bottom center"],["bottom-right","Bottom right"]]},
+    {k:"offsetX",t:"range",l:"Offset X",min:0,max:600,step:2,u:"px"},
+    {k:"offsetY",t:"range",l:"Offset Y",min:0,max:600,step:2,u:"px"},
+    {k:"width",t:"range",l:"Width",min:220,max:900,step:5,u:"px"},
+    {k:"scale",t:"range",l:"Scale",min:.5,max:2.5,step:.05,u:"x"},
+    {k:"fontSize",t:"range",l:"Base text size",min:10,max:36,step:1,u:"px"}
+  ],
+  style:[
+    {k:"font",t:"select",l:"Font",o:FONTS},
+    {k:"googleFont",t:"text",l:"Google Font name",ph:"e.g. Bebas Neue — leave blank to skip"},
+    {k:"titleText",t:"text",l:"Title text"},
+    {k:"titleCase",t:"select",l:"Title case",o:[["uppercase","UPPERCASE"],["none","As typed"],["capitalize","Capitalised"]]},
+    {k:"titleWeight",t:"range",l:"Title weight",min:400,max:900,step:100},
+    {k:"titleSpacing",t:"range",l:"Title tracking",min:0,max:30,step:1,u:"/100em"},
+    {k:"titleColor",t:"color",l:"Title colour"},
+    {k:"textColor",t:"color",l:"Main text colour"},
+    {k:"subColor",t:"color",l:"Secondary text colour"},
+    {k:"panelColor",t:"color",l:"Panel background"},
+    {k:"panelOpacity",t:"range",l:"Panel opacity",min:0,max:100,step:1,u:"%"},
+    {k:"panelBlur",t:"range",l:"Panel blur",min:0,max:24,step:1,u:"px"},
+    {k:"panelRadius",t:"range",l:"Corner radius",min:0,max:40,step:1,u:"px"},
+    {k:"panelPad",t:"range",l:"Padding",min:4,max:40,step:1,u:"px"},
+    {k:"borderColor",t:"color",l:"Border colour"},
+    {k:"borderOpacity",t:"range",l:"Border opacity",min:0,max:100,step:1,u:"%"},
+    {k:"borderWidth",t:"range",l:"Border width",min:0,max:6,step:1,u:"px"},
+    {k:"shadow",t:"check",l:"Drop shadow"},
+    {k:"textOutline",t:"check",l:"Outline text (readability over video)"},
+    {k:"badgeColor",t:"color",l:"Level badge background"},
+    {k:"badgeTextColor",t:"color",l:"Level badge text"},
+    {k:"barHeight",t:"range",l:"Bar height",min:6,max:60,step:1,u:"px"},
+    {k:"barRadius",t:"range",l:"Bar radius",min:0,max:999,step:1,u:"px"},
+    {k:"trackColor",t:"color",l:"Bar track colour"},
+    {k:"trackOpacity",t:"range",l:"Bar track opacity",min:0,max:100,step:1,u:"%"},
+    {k:"fillFrom",t:"color",l:"Bar fill (start)"},
+    {k:"fillTo",t:"color",l:"Bar fill (end)"},
+    {k:"barGlow",t:"check",l:"Bar glow"},
+    {k:"barStripes",t:"check",l:"Animated stripes"},
+    {k:"barTicks",t:"range",l:"Tick marks",min:0,max:20,step:1},
+    {k:"pctInside",t:"check",l:"Percent inside the bar"},
+    {k:"tintByType",t:"check",l:"Tint for Golden Kappa / Treasure / Mythic"}
+  ],
+  show:[
+    {k:"showWhenIdle",t:"check",l:"Show while idle (for positioning)"},
+    {k:"showTitle",t:"check",l:"Title"},
+    {k:"showLevel",t:"check",l:"Level badge"},
+    {k:"showTimer",t:"check",l:"Countdown timer"},
+    {k:"showPercent",t:"check",l:"Percent"},
+    {k:"showPoints",t:"check",l:"Points (progress / goal)"},
+    {k:"showTop",t:"check",l:"Top contributor"},
+    {k:"showType",t:"check",l:"Train type tag"},
+    {k:"showShared",t:"check",l:"Shared-train tag"},
+    {k:"showATH",t:"check",l:"All-time high"},
+    {k:"hideAfterEnd",t:"range",l:"Hide this long after it ends",min:0,max:60,step:1,u:"s"}
+  ],
+  sb:[
+    {k:"sbHost",t:"text",l:"Host"},
+    {k:"sbPort",t:"text",l:"Port"},
+    {k:"sbEndpoint",t:"text",l:"Endpoint"},
+    {k:"sbPassword",t:"text",l:"Password",ph:"only if you enabled Authentication"},
+    {k:"sbChatVia",t:"select",l:"Send chat via",o:[
+      ["action","Run an action (supports announcements)"],
+      ["sendmessage","SendMessage request (needs password)"]]},
+    {k:"sbActionName",t:"text",l:"Action name",ph:"Hype Chat"},
+    {k:"sbArgName",t:"text",l:"Argument name",ph:"message"},
+    {k:"sbPlatform",t:"select",l:"SendMessage platform",o:[["twitch","Twitch"],["youtube","YouTube"],["kick","Kick"]]},
+    {k:"sbAsBot",t:"check",l:"SendMessage as bot account"}
+  ],
+  map:[
+    {k:"mapLevel",t:"text",l:"level",ph:"auto"},
+    {k:"mapProgress",t:"text",l:"progress",ph:"auto"},
+    {k:"mapGoal",t:"text",l:"goal",ph:"auto"},
+    {k:"mapTotal",t:"text",l:"total",ph:"auto"}
+  ],
+  chat:[
+    {k:"chatEnabled",t:"check",l:"Post to chat"},
+    {k:"chatMode",t:"select",l:"Post as",o:[["announcement","Announcement (highlighted)"],["message","Normal chat message"]]},
+    {k:"announceColor",t:"select",l:"Announcement colour",o:[["primary","Channel colour"],["purple","Purple"],["blue","Blue"],["green","Green"],["orange","Orange"]]},
+    {k:"allowChatInTest",t:"check",l:"Allow chat during tests"},
+    {k:"chatMinGap",t:"range",l:"Min gap between posts",min:0,max:30,step:1,u:"s"},
+    {k:"onStart",t:"check",l:"Announce when a train starts"},
+    {k:"startTpl",t:"area",l:"Start message"},
+    {k:"onMilestone",t:"check",l:"Announce at % milestones"},
+    {k:"milestones",t:"text",l:"Milestones (% of level)",ph:"50  or  25,50,75"},
+    {k:"milestoneTpl",t:"area",l:"Milestone message"},
+    {k:"onLevelUp",t:"check",l:"Announce on level up"},
+    {k:"levelUpTpl",t:"area",l:"Level-up message"},
+    {k:"onEnd",t:"check",l:"Announce when it ends"},
+    {k:"endTpl",t:"area",l:"End message"},
+    {k:"barFilled",t:"text",l:"Bar: filled character"},
+    {k:"barEmpty",t:"text",l:"Bar: empty character"},
+    {k:"barLen",t:"range",l:"Bar: length",min:5,max:40,step:1,u:"ch"},
+    {k:"barLeft",t:"text",l:"Bar: left wrap"},
+    {k:"barRight",t:"text",l:"Bar: right wrap"}
+  ]
+};
+
+const SCOPES = ["channel:read:hype_train","moderator:manage:announcements","user:write:chat","user:bot"];
+const TYPE_LABEL = {regular:"HYPE TRAIN",golden_kappa:"GOLDEN KAPPA",treasure:"TREASURE TRAIN",mythic:"MYTHIC TRAIN"};
+const TYPE_TINT  = {golden_kappa:["#ffd700","#ff8a00"],treasure:["#36d399","#0ea5e9"],mythic:["#ff3ca6","#7c3aed"]};
+const LS_CFG="htOverlay.cfg", LS_SEEN="htOverlay.lastTrain";
+
+/* ----------------------------- state ----------------------------- */
+const qs = new URLSearchParams(location.search);
+const OBS = qs.get("obs")==="1" || location.hash==="#obs";
+let cfg = {...DEFAULTS};
+let train = null;            // {id, level, progress, goal, total, expiresAt, type, shared, top, ended}
+let ath = null;              // {level,total}
+let fired = new Set();       // "level:threshold" milestones already announced
+let ws=null, sessionId=null, subs=0, wsState="idle", watchdog=null, kaTimeout=20, backoff=1000, closing=false;
+let chatQueue=[], chatSending=false, lastChatAt=0;
+let hideTimer=null, simLoop=null, simTick=0;
+
+/* ----------------------------- small helpers ----------------------------- */
+const $ = s => document.querySelector(s);
+const clamp = (n,a,b)=>Math.min(b,Math.max(a,n));
+const num = n => (+n||0).toLocaleString("en-US");
+function hexA(hex,pct){
+  const h=(hex||"#000").replace("#","");
+  const f=h.length===3?h.split("").map(c=>c+c).join(""):h;
+  const n=parseInt(f.slice(0,6),16)||0;
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${clamp(pct,0,100)/100})`;
+}
+function mmss(ms){
+  if(!(ms>0)) return "0:00";
+  const s=Math.floor(ms/1000);
+  return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
+}
+function log(msg,cls){
+  const el=$("#log"); if(!el) { if(cls==="e")console.error(msg); return; }
+  const d=document.createElement("div");
+  if(cls)d.className=cls;
+  d.textContent=`${new Date().toLocaleTimeString()}  ${msg}`;
+  el.appendChild(d); el.scrollTop=el.scrollHeight;
+  while(el.childNodes.length>400) el.removeChild(el.firstChild);
+}
+function pill(id,text,cls){const p=$(id); if(p){p.textContent=text;p.className="pill "+cls;}}
+
+/* ----------------------------- config load/save ----------------------------- */
+function decodeCfg(s){
+  try{
+    const b=s.replace(/-/g,"+").replace(/_/g,"/");
+    return JSON.parse(decodeURIComponent(escape(atob(b))));
+  }catch(e){ log("Could not read settings from the URL: "+e.message,"e"); return null; }
+}
+function encodeCfg(o){
+  return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function loadCfg(){
+  let stored=null;
+  try{ const raw=localStorage.getItem(LS_CFG); if(raw) stored=JSON.parse(raw); }catch(e){}
+  const fromUrl = qs.get("cfg") ? decodeCfg(qs.get("cfg")) : null;
+  cfg = {...DEFAULTS, ...(stored||{}), ...(fromUrl||{})};   // URL wins (that's how OBS gets settings)
+}
+function saveCfg(){ try{ localStorage.setItem(LS_CFG, JSON.stringify(cfg)); }catch(e){} }
+
+/* ----------------------------- overlay rendering ----------------------------- */
+function applyStyle(){
+  const el=$("#ht"), pos=$("#htPos");
+  const anchor=cfg.anchor.split("-"), vy=anchor[0], vx=anchor[1];
+  const ox=cfg.offsetX+"px", oy=cfg.offsetY+"px";
+
+  // position within the stage (on the wrapper, so it can't fight the show animation)
+  pos.style.top=pos.style.bottom=pos.style.left=pos.style.right="";
+  let tx="0px",ty="0px";
+  if(vy==="top") pos.style.top=oy;
+  else if(vy==="bottom") pos.style.bottom=oy;
+  else { pos.style.top="50%"; ty="-50%"; }
+  if(vx==="left") pos.style.left=ox;
+  else if(vx==="right") pos.style.right=ox;
+  else { pos.style.left="50%"; tx="-50%"; }
+
+  pos.style.transformOrigin=`${vy==="mid"?"center":vy} ${vx==="center"?"center":vx}`;
+  pos.style.transform=`translate(${tx},${ty}) scale(${cfg.scale})`;
+
+  // tint
+  let f1=cfg.fillFrom, f2=cfg.fillTo, badge=cfg.badgeColor;
+  if(cfg.tintByType && train && TYPE_TINT[train.type]){
+    [f1,f2]=TYPE_TINT[train.type]; badge=f1;
+  }
+
+  const s=el.style;
+  s.setProperty("--w",cfg.width+"px");
+  s.setProperty("--font",cfg.googleFont? `'${cfg.googleFont}', ${cfg.font}` : cfg.font);
+  s.setProperty("--fs",cfg.fontSize+"px");
+  s.setProperty("--text",cfg.textColor);
+  s.setProperty("--sub",cfg.subColor);
+  s.setProperty("--titleC",cfg.titleColor);
+  s.setProperty("--panelBg",hexA(cfg.panelColor,cfg.panelOpacity));
+  s.setProperty("--blur",cfg.panelBlur+"px");
+  s.setProperty("--radius",cfg.panelRadius+"px");
+  s.setProperty("--pad",cfg.panelPad+"px");
+  s.setProperty("--borderC",hexA(cfg.borderColor,cfg.borderOpacity));
+  s.setProperty("--borderW",cfg.borderWidth+"px");
+  s.setProperty("--shadow",cfg.shadow?"0 10px 30px rgba(0,0,0,.45)":"none");
+  s.setProperty("--badgeBg",badge);
+  s.setProperty("--badgeText",cfg.badgeTextColor);
+  s.setProperty("--barH",cfg.barHeight+"px");
+  s.setProperty("--barR",cfg.barRadius+"px");
+  s.setProperty("--trackC",hexA(cfg.trackColor,cfg.trackOpacity));
+  s.setProperty("--fill1",f1);
+  s.setProperty("--fill2",f2);
+  s.setProperty("--barGlow",cfg.barGlow?`0 0 12px ${hexA(f1,70)}`:"none");
+  s.setProperty("--titleW",cfg.titleWeight);
+  s.setProperty("--titleLS",(cfg.titleSpacing/100)+"em");
+  s.setProperty("--titleTT",cfg.titleCase);
+  s.setProperty("--typeBg",hexA(f1,28));
+  s.setProperty("--typeC",cfg.textColor);
+  s.setProperty("--timerBg",hexA("#000000",28));
+  s.setProperty("--timerC",cfg.textColor);
+  s.setProperty("--pctC",cfg.textColor);
+  s.setProperty("--pctInC",cfg.textColor);
+  el.classList.toggle("flat",cfg.panelBlur===0);
+  el.classList.toggle("outline",!!cfg.textOutline);
+  el.classList.toggle("stripes",!!cfg.barStripes);
+
+  // ticks
+  const ticks=$("#htTicks");
+  ticks.innerHTML = cfg.barTicks>0 ? Array.from({length:cfg.barTicks},()=>"<i></i>").join("") : "";
+
+  // google font injection
+  if(cfg.googleFont){
+    const id="gf-"+cfg.googleFont.replace(/\W+/g,"");
+    if(!document.getElementById(id)){
+      const l=document.createElement("link");
+      l.id=id; l.rel="stylesheet";
+      l.href=`https://fonts.googleapis.com/css2?family=${encodeURIComponent(cfg.googleFont)}:wght@400;700;800;900&display=swap`;
+      document.head.appendChild(l);
+    }
+  }
+}
+
+function pct(){
+  if(!train||!train.goal) return 0;
+  return clamp(Math.round(train.progress/train.goal*100),0,100);
+}
+
+function renderOverlay(){
+  const el=$("#ht");
+  const live = !!train && !train.ended;
+  const visible = live || cfg.showWhenIdle || (!!train && train.ended);
+  el.classList.toggle("show",visible);
+  if(!visible) return;
+
+  const t = train || {level:1,progress:35,goal:100,total:350,type:"regular",shared:false,
+                      top:{name:"Viewer",total:200,type:"bits"},expiresAt:Date.now()+298000};
+  const p = train ? pct() : 35;
+
+  // badge + title
+  $("#htBadge").style.display = cfg.showLevel ? "" : "none";
+  $("#htLevel").textContent = t.level;
+  const titles=$(".ht-titles");
+  $("#htTitle").style.display = cfg.showTitle ? "" : "none";
+  $("#htTitle").textContent = cfg.titleText || TYPE_LABEL[t.type] || "HYPE TRAIN";
+
+  // type tag
+  const typeEl=$("#htType");
+  const showType = cfg.showType && (t.type&&t.type!=="regular");
+  const showShared = cfg.showShared && t.shared;
+  if(showType||showShared){
+    typeEl.style.display="";
+    typeEl.textContent = [showType?(TYPE_LABEL[t.type]||t.type):null, showShared?"SHARED":null].filter(Boolean).join(" · ");
+  } else typeEl.style.display="none";
+
+  // timer
+  const timer=$("#htTimer");
+  if(cfg.showTimer && t.expiresAt && !t.ended){
+    timer.style.display=""; timer.textContent=mmss(t.expiresAt-Date.now());
+  } else timer.style.display="none";
+
+  // sub line
+  const sub=[];
+  // each entry is nowrap so a name and its amount never split across lines
+  if(cfg.showTop && t.top && t.top.name) sub.push(`<span style="white-space:nowrap">Top: <b style="color:${cfg.textColor}">${esc(t.top.name)}</b> (${num(t.top.total)})</span>`);
+  if(cfg.showATH && ath) sub.push(`<span style="white-space:nowrap">Record: Lv ${ath.level} / ${num(ath.total)}</span>`);
+  const subEl=$("#htSub");
+  subEl.innerHTML = sub.join('<span class="dot">•</span>');
+  subEl.style.display = sub.length? "" : "none";
+
+  // bar
+  $("#htFill").style.width = (t.ended? 100 : p) + "%";
+  const pctIn=$("#htPctIn");
+  if(cfg.pctInside && cfg.showPercent && cfg.barHeight>=14){ pctIn.style.display=""; pctIn.textContent=p+"%"; }
+  else pctIn.style.display="none";
+
+  // footer
+  const foot=[];
+  if(t.ended){
+    foot.push(`<span>Finished at <b>Level ${t.level}</b> — <b>${num(t.total)}</b> points</span>`);
+  }else{
+    // only show raw points when we actually know the goal (some sources send only a %)
+    if(cfg.showPoints && t.goal>0) foot.push(`<span><b>${num(t.progress)}</b> / ${num(t.goal)} to Level ${t.level+1}</span>`);
+    if(cfg.showPoints && t.total) foot.push(`<span class="dot">•</span><span>${num(t.total)} total</span>`);
+    if(cfg.showPercent && !cfg.pctInside) foot.push(`<span class="ht-pct">${p}%</span>`);
+  }
+  $("#htFoot").innerHTML = foot.join(" ");
+  $("#htFoot").style.display = foot.length? "" : "none";
+}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+function pulse(cls){
+  const el=$("#ht");
+  el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+  setTimeout(()=>el.classList.remove(cls),1000);
+}
+
+/* ----------------------------- chat bar + templates ----------------------------- */
+function chatBar(p){
+  const len=clamp(+cfg.barLen||20,1,40);
+  const f=(cfg.barFilled||"█").slice(0,2), e=(cfg.barEmpty||"░").slice(0,2);
+  const n=clamp(Math.round(p/100*len),0,len);
+  return (cfg.barLeft||"") + f.repeat(n) + e.repeat(len-n) + (cfg.barRight||"");
+}
+function ctx(extra){
+  const t=train||{};
+  const p = extra && extra.percent!=null ? extra.percent : pct();
+  const top=t.top||{};
+  return Object.assign({
+    level:t.level||0, nextlevel:(t.level||0)+1, percent:p, bar:chatBar(p),
+    progress:num(t.progress||0), goal:num(t.goal||0), total:num(t.total||0),
+    top:top.name||"nobody yet", topamount:num(top.total||0), toptype:top.type||"",
+    timeleft:mmss((t.expiresAt||0)-Date.now()),
+    typelabel:TYPE_LABEL[t.type]||"Hype Train",
+    channel:cfg.login||"", athlevel:ath?ath.level:0, athtotal:ath?num(ath.total):0
+  }, extra||{});
+}
+function tpl(s,c){
+  return String(s||"").replace(/\{(\w+)\}/g,(m,k)=> (k in c)? String(c[k]) : m).slice(0,500);
+}
+
+/* ----------------------------- chat sending ----------------------------- */
+function queueChat(message,why){
+  if(!message) return;
+  if(!cfg.chatEnabled){ log(`chat off — skipped ${why}`,"w"); return; }
+  if(cfg.source==="twitch" && (!cfg.token||!cfg.userId)){ log(`not connected — skipped ${why}`,"w"); return; }
+  chatQueue.push({message,why});
+  pumpChat();
+}
+/* One place that actually delivers a line of chat, whichever source is in use. */
+async function deliverChat(message){
+  if(cfg.source==="streamerbot"){
+    if(!sbWs||sbWs.readyState!==1) throw new Error("not connected to Streamer.bot");
+    if(cfg.sbChatVia==="sendmessage"){
+      const r=await sbSend({request:"SendMessage",platform:cfg.sbPlatform||"twitch",
+        bot:cfg.sbAsBot?"true":"false",internal:"false",message},"sendmessage");
+      if(r&&r.status&&r.status!=="ok"&&r.status!=="timeout")
+        throw new Error(r.message||r.status+" (SendMessage needs the WebSocket password)");
+    }else{
+      const args={}; args[(cfg.sbArgName||"message").trim()]=message;
+      const r=await sbSend({request:"DoAction",
+        action:{name:(cfg.sbActionName||"Hype Chat").trim()},args},"doaction");
+      if(r&&r.status&&r.status!=="ok"&&r.status!=="timeout")
+        throw new Error(r.message||r.status+` — is there an action named "${cfg.sbActionName}"?`);
+    }
+    return;
+  }
+  // direct Twitch
+  if(cfg.chatMode==="announcement"){
+    await helix(`chat/announcements?broadcaster_id=${cfg.userId}&moderator_id=${cfg.userId}`,
+      {method:"POST",body:{message,color:cfg.announceColor}});
+  }else{
+    await helix("chat/messages",{method:"POST",
+      body:{broadcaster_id:cfg.userId,sender_id:cfg.userId,message}});
+  }
+}
+async function pumpChat(){
+  if(chatSending||!chatQueue.length) return;
+  const gap=(+cfg.chatMinGap||0)*1000, since=Date.now()-lastChatAt;
+  if(gap&&since<gap){ setTimeout(pumpChat,gap-since); return; }
+  chatSending=true;
+  const item=chatQueue.shift();
+  try{
+    await deliverChat(item.message);
+    lastChatAt=Date.now();
+    log(`chat ← ${item.why}: ${item.message}`,"c");
+  }catch(e){
+    log(`chat failed (${item.why}): ${e.message}`,"e");
+    if(/401|403/.test(e.message) && cfg.source==="twitch" && cfg.chatMode==="announcement"){
+      log("tip: announcements need moderator:manage:announcements — or switch Post as → Normal chat message","w");
+    }
+  }finally{
+    chatSending=false;
+    if(chatQueue.length) setTimeout(pumpChat,250);
+  }
+}
+
+/* ----------------------------- Helix ----------------------------- */
+async function helix(path,opts={}){
+  const res=await fetch("https://api.twitch.tv/helix/"+path,{
+    method:opts.method||"GET",
+    headers:Object.assign({
+      "Authorization":"Bearer "+cfg.token,
+      "Client-Id":cfg.clientId
+    }, opts.body?{"Content-Type":"application/json"}:{}),
+    body:opts.body?JSON.stringify(opts.body):undefined
+  }).catch(e=>{ throw new Error("network error — "+e.message); });
+  if(res.status===204||res.status===202) return {};
+  let data=null; try{ data=await res.json(); }catch(e){}
+  if(!res.ok){
+    throw new Error(`${res.status} ${(data&&(data.message||data.error))||res.statusText||""}`.trim());
+  }
+  return data||{};
+}
+
+async function validateToken(raw){
+  // accept a bare token, "oauth:xxx", or the full redirect URL with #access_token=
+  let tok=(raw||"").trim();
+  const m=tok.match(/access_token=([^&\s]+)/);
+  if(m) tok=m[1];
+  tok=tok.replace(/^oauth:/i,"").trim();
+  if(!tok) throw new Error("no token given");
+  const res=await fetch("https://id.twitch.tv/oauth2/validate",{headers:{Authorization:"OAuth "+tok}})
+    .catch(e=>{ throw new Error("network error — "+e.message); });
+  if(!res.ok) throw new Error(res.status===401?"token rejected by Twitch (expired or mistyped)":"validate failed "+res.status);
+  const d=await res.json();
+  if(!d.user_id) throw new Error("that's an app token — it must be a user token for your channel");
+  cfg.token=tok; cfg.clientId=d.client_id; cfg.userId=d.user_id; cfg.login=d.login;
+  cfg.scopes=d.scopes||[];
+  saveCfg();
+  return d;
+}
+
+/* =========================================================================
+   STREAMER.BOT MODE
+   Talks to the local Streamer.bot WebSocket Server. No Twitch client ID or
+   token lives in this file — Streamer.bot already holds that authorisation.
+   ========================================================================= */
+
+/* --- SHA-256 → base64. Uses WebCrypto, with a self-contained fallback in
+       case the page runs somewhere crypto.subtle isn't exposed. --- */
+function sha256Bytes(bytes){
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  let H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const len=bytes.length, bitLen=len*8;
+  const withPad=new Uint8Array((((len+9)+63)>>6)<<6);
+  withPad.set(bytes); withPad[len]=0x80;
+  const dv=new DataView(withPad.buffer);
+  dv.setUint32(withPad.length-4, bitLen>>>0, false);
+  dv.setUint32(withPad.length-8, Math.floor(bitLen/4294967296), false);
+  const w=new Uint32Array(64);
+  const rr=(x,n)=>(x>>>n)|(x<<(32-n));
+  for(let i=0;i<withPad.length;i+=64){
+    for(let t=0;t<16;t++) w[t]=dv.getUint32(i+t*4,false);
+    for(let t=16;t<64;t++){
+      const s0=rr(w[t-15],7)^rr(w[t-15],18)^(w[t-15]>>>3);
+      const s1=rr(w[t-2],17)^rr(w[t-2],19)^(w[t-2]>>>10);
+      w[t]=(w[t-16]+s0+w[t-7]+s1)>>>0;
+    }
+    let [a,b,c,d,e,f,g,h]=H;
+    for(let t=0;t<64;t++){
+      const S1=rr(e,6)^rr(e,11)^rr(e,25), ch=(e&f)^(~e&g);
+      const t1=(h+S1+ch+K[t]+w[t])>>>0;
+      const S0=rr(a,2)^rr(a,13)^rr(a,22), maj=(a&b)^(a&c)^(b&c);
+      const t2=(S0+maj)>>>0;
+      h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;
+    }
+    H=[H[0]+a,H[1]+b,H[2]+c,H[3]+d,H[4]+e,H[5]+f,H[6]+g,H[7]+h].map(x=>x>>>0);
+  }
+  const out=new Uint8Array(32), odv=new DataView(out.buffer);
+  H.forEach((v,i)=>odv.setUint32(i*4,v,false));
+  return out;
+}
+function b64(bytes){ let s=""; bytes.forEach(b=>s+=String.fromCharCode(b)); return btoa(s); }
+async function sha256b64(str){
+  const data=new TextEncoder().encode(str);
+  if(window.crypto && crypto.subtle && crypto.subtle.digest){
+    try{ return b64(new Uint8Array(await crypto.subtle.digest("SHA-256",data))); }catch(e){}
+  }
+  return b64(sha256Bytes(data));
+}
+// Streamer.bot uses the same scheme as obs-websocket:
+//   base64(sha256( base64(sha256(password + salt)) + challenge ))
+async function sbAuthString(password,salt,challenge){
+  return await sha256b64((await sha256b64(password+salt))+challenge);
+}
+
+/* --- payload normalisation -------------------------------------------------
+   Streamer.bot doesn't publish a schema for the hype train events, and the
+   field names have changed across versions. So rather than hard-coding keys,
+   flatten the payload (shallowest key wins) and look for any of several
+   plausible names. Whatever we find gets reshaped into the same structure the
+   direct-Twitch path produces, so all the downstream logic is shared.        */
+function flatten(root){
+  const out={}, q=[[root,0]];
+  while(q.length){
+    const [obj,d]=q.shift();
+    if(!obj||typeof obj!=="object"||d>3) continue;
+    for(const k of Object.keys(obj)){
+      const v=obj[k], key=k.toLowerCase().replace(/[^a-z0-9]/g,"");
+      if(!(key in out)) out[key]=v;
+      if(v&&typeof v==="object") q.push([v,d+1]);
+    }
+  }
+  return out;
+}
+const MAPKEYS={
+  level:["level","hypelevel","currentlevel","newlevel","trainlevel"],
+  progress:["progress","hypeprogress","currentprogress","levelprogress","points"],
+  goal:["goal","hypegoal","levelgoal","nextlevelgoal","target"],
+  total:["total","hypetotal","totalpoints","totalprogress"],
+  percent:["percent","percentage","levelpercent","progresspercent","percentdecimal"],
+  id:["id","hypetrainid","trainid"],
+  expires:["expires","expiresat","expiredate","expiration","endsat","cooldownendsat"],
+  duration:["duration","totalduration"],
+  type:["type","hypetraintype","traintype"]
+};
+function num_(v){ if(v==null||v==="")return null; const n=parseFloat(String(v).replace(/[^0-9.\-]/g,"")); return isFinite(n)?n:null; }
+function pickNum(flat,kind,override){
+  if(override){ const n=num_(flat[override.toLowerCase().replace(/[^a-z0-9]/g,"")]); if(n!=null) return n; }
+  for(const k of MAPKEYS[kind]){ if(k in flat){ const n=num_(flat[k]); if(n!=null) return n; } }
+  return null;
+}
+function asPercent(v){
+  if(v==null) return null;
+  if(typeof v==="string"){
+    const m=v.match(/-?\d+(\.\d+)?/); if(!m) return null;
+    const n=parseFloat(m[0]);
+    return v.includes("%") ? n : (n<=1 ? n*100 : n);
+  }
+  const n=+v; if(!isFinite(n)) return null;
+  return n<=1 ? n*100 : n;
+}
+function pickTop(flat){
+  // Streamer.bot splits contributors into top cheerer / gifter / other.
+  if(Array.isArray(flat.topcontributions)&&flat.topcontributions.length){
+    const t=flat.topcontributions.slice().sort((a,b)=>(b.total||0)-(a.total||0))[0];
+    if(t) return {name:t.user_name||t.userName||t.user||t.user_login,total:t.total||0,type:t.type||""};
+  }
+  const cands=[
+    {name:flat.topcheeruser||flat.topcheerusername||flat.topcheeruserName, total:num_(flat.topcheeramount), type:"bits"},
+    {name:flat.topgiftuser||flat.topgiftusername||flat.topgifteruser, total:num_(flat.topgiftamount), type:"subscription"},
+    {name:flat.topcontributionuser||flat.topcontributionusername, total:num_(flat.topcontributionamount), type:"other"}
+  ].filter(c=>c.name&&c.total!=null);
+  cands.sort((a,b)=>b.total-a.total);
+  return cands[0]||null;
+}
+let lastSbFlat=null;
+function sbToTwitchShape(data){
+  const flat=flatten(data); lastSbFlat=flat;
+  let level=pickNum(flat,"level",cfg.mapLevel);
+  let progress=pickNum(flat,"progress",cfg.mapProgress);
+  let goal=pickNum(flat,"goal",cfg.mapGoal);
+  let total=pickNum(flat,"total",cfg.mapTotal);
+  const pctRaw=MAPKEYS.percent.map(k=>flat[k]).find(v=>v!=null);
+  const percent=asPercent(pctRaw);
+
+  // if only a percentage came through, drive the bar from that
+  if((progress==null||goal==null) && percent!=null){ progress=Math.round(percent); goal=100; }
+
+  // type: explicit string, else the booleans
+  let type=String(flat.type||flat.hypetraintype||"").toLowerCase();
+  if(!["regular","treasure","golden_kappa","mythic"].includes(type)){
+    if(flat.isgoldenkappatrain===true||flat.isgoldenkappatrain==="true") type="golden_kappa";
+    else if(flat.istreasuretrain===true||flat.istreasuretrain==="true") type="treasure";
+    else type="regular";
+  }
+
+  // expiry: a parseable date, else now + duration
+  let expires=null;
+  for(const k of MAPKEYS.expires){
+    if(flat[k]){ const t=Date.parse(flat[k]); if(!isNaN(t)){ expires=t; break; } }
+  }
+  if(expires==null){
+    const dur=pickNum(flat,"duration");
+    if(dur) expires=Date.now()+dur*1000;
+  }
+
+  const top=pickTop(flat);
+  return {
+    id:String(flat.id||flat.hypetrainid||flat.trainid||"sb-train"),
+    level:level||1, progress:progress||0, goal:goal||0, total:total||0,
+    type, is_shared_train: flat.issharedtrain===true||flat.issharedchathypetrain===true,
+    expires_at: expires? new Date(expires).toISOString(): null,
+    top_contributions: top? [{user_name:top.name,total:top.total,type:top.type}] : []
+  };
+}
+
+/* --- the socket --- */
+let sbWs=null, sbPending=new Map(), sbReq=0, sbBackoff=1000, sbClosing=false, sbReady=false;
+function sbUrl(){
+  let ep=(cfg.sbEndpoint||"/").trim(); if(!ep.startsWith("/")) ep="/"+ep;
+  return `ws://${(cfg.sbHost||"127.0.0.1").trim()}:${String(cfg.sbPort||8080).trim()}${ep}`;
+}
+function sbSend(obj,label){
+  return new Promise((resolve,reject)=>{
+    if(!sbWs||sbWs.readyState!==1) return reject(new Error("not connected to Streamer.bot"));
+    const id="ht-"+(++sbReq);
+    obj.id=id;
+    const to=setTimeout(()=>{ sbPending.delete(id); resolve({status:"timeout"}); },5000);
+    sbPending.set(id,{resolve,reject,to,label});
+    sbWs.send(JSON.stringify(obj));
+  });
+}
+function sbConnect(){
+  sbClosing=false; sbReady=false;
+  try{ if(sbWs){ sbWs.onclose=null; sbWs.close(); } }catch(e){}
+  setWs("connecting","warn"); pill("#pillSubs","subs: 0/4","idle");
+  const url=sbUrl();
+  log("connecting to Streamer.bot at "+url);
+  try{ sbWs=new WebSocket(url); }
+  catch(e){ log("could not open socket: "+e.message,"e"); setWs("error","off"); return sbRetry(); }
+
+  sbWs.onopen=()=>log("socket open — waiting for Hello");
+  sbWs.onerror=()=>log("socket error (is the WebSocket Server enabled in Streamer.bot?)","e");
+  sbWs.onclose=ev=>{
+    sbReady=false;
+    if(sbClosing){ setWs("disconnected","idle"); return; }
+    log(`socket closed (${ev.code}${ev.reason?": "+ev.reason:""})`,"w");
+    if(ev.code===4009) log("Streamer.bot rejected the password — check it in Servers/Clients → WebSocket Server","e");
+    setWs("reconnecting","warn"); sbRetry();
+  };
+  sbWs.onmessage=async ev=>{
+    let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
+
+    // 1) greeting (and auth challenge, if the server has a password set)
+    if(m.request==="Hello"){
+      const info=m.info||{};
+      log(`Streamer.bot ${info.version||"?"} on ${info.os||"?"}`,"s");
+      if(m.authentication){
+        if(!cfg.sbPassword){
+          log("this server requires a password — enter it above","e");
+          setWs("needs password","off"); return;
+        }
+        try{
+          const auth=await sbAuthString(cfg.sbPassword,m.authentication.salt,m.authentication.challenge);
+          const r=await sbSend({request:"Authenticate",authentication:auth},"auth");
+          if(r&&r.status==="ok"){ log("authenticated","s"); sbSubscribe(); }
+          else { log("authentication rejected: "+(r&&r.message||"unknown"),"e"); setWs("auth failed","off"); }
+        }catch(e){ log("authentication failed: "+e.message,"e"); }
+      } else {
+        sbSubscribe();
+      }
+      return;
+    }
+
+    // 2) replies to our own requests
+    if(m.id && sbPending.has(m.id)){
+      const p=sbPending.get(m.id); sbPending.delete(m.id); clearTimeout(p.to);
+      p.resolve(m); return;
+    }
+
+    // 3) events
+    if(m.event && m.event.source==="Twitch"){
+      const t=m.event.type;
+      if(/^HypeTrain/.test(t)) handleSbHypeTrain(t, m.data||{});
+    }
+  };
+}
+async function sbSubscribe(){
+  try{
+    const r=await sbSend({request:"Subscribe",
+      events:{Twitch:["HypeTrainStart","HypeTrainUpdate","HypeTrainLevelUp","HypeTrainEnd"]}},"subscribe");
+    if(r&&(r.status==="ok"||r.status==="timeout")){
+      sbReady=true; sbBackoff=1000;
+      setWs("connected","on"); pill("#pillSubs","subs: 4/4","on");
+      log("subscribed to Twitch hype train events","s");
+    }else{
+      log("subscribe failed: "+JSON.stringify(r),"e"); pill("#pillSubs","subs: failed","off");
+    }
+  }catch(e){ log("subscribe failed: "+e.message,"e"); }
+}
+function sbRetry(){
+  const wait=Math.min(sbBackoff,30000);
+  log(`reconnecting in ${Math.round(wait/1000)}s`);
+  setTimeout(()=>{ if(!sbClosing && cfg.source==="streamerbot") sbConnect(); },wait);
+  sbBackoff=Math.min(sbBackoff*2,30000);
+}
+function sbDisconnect(){
+  sbClosing=true; sbReady=false;
+  try{ if(sbWs) sbWs.close(); }catch(e){}
+  sbWs=null; setWs("disconnected","idle"); pill("#pillSubs","subs: 0/4","idle"); log("disconnected");
+}
+function handleSbHypeTrain(type,data){
+  showRaw(type,data);
+  const e=sbToTwitchShape(data);
+  if(type==="HypeTrainEnd") return onEnd(e);
+  if(type==="HypeTrainStart") return onBegin(e);
+  // Joined partway through (OBS refreshed mid-train): adopt the train silently
+  // rather than announcing a start that already happened.
+  if(!train||train.ended||train.id!==e.id) return onBegin(e,{quiet:true});
+  // Streamer.bot raises LevelUp as its own event, so announce the level there
+  // and never infer one from an Update (that would double-post).
+  onProgress(e,{levelUp:type==="HypeTrainLevelUp"});
+}
+function showRaw(type,data){
+  const el=$("#sbRaw"); if(!el) return;
+  el.textContent=type+"  "+JSON.stringify(data,null,1);
+  const flat=flatten(data), st=$("#mapStatus");
+  if(st){
+    st.innerHTML=["level","progress","goal","total"].map(k=>{
+      const v=pickNum(flat,k,cfg["map"+k[0].toUpperCase()+k.slice(1)]);
+      return `<span class="pill ${v!=null?"on":"off"}">${k}: ${v!=null?v:"not found"}</span>`;
+    }).join("");
+  }
+}
+
+/* ----------------------------- EventSub WebSocket ----------------------------- */
+function setWs(state,cls){ wsState=state; pill("#pillWs","socket: "+state,cls||"idle"); }
+
+function connectEventSub(url){
+  if(!cfg.token||!cfg.userId){ log("connect: validate a token first","e"); return; }
+  closing=false;
+  try{ if(ws) { ws.onclose=null; ws.close(); } }catch(e){}
+  subs=0; pill("#pillSubs","subs: 0/3","idle");
+  setWs("connecting","warn");
+  const target=url||"wss://eventsub.wss.twitch.tv/ws?keepalive_timeout_seconds=30";
+  log("connecting to EventSub…");
+  try{ ws=new WebSocket(target); }
+  catch(e){ log("websocket failed: "+e.message,"e"); setWs("error","off"); return retry(); }
+
+  ws.onopen=()=>log("socket open");
+  ws.onmessage=ev=>{
+    let msg; try{ msg=JSON.parse(ev.data); }catch(e){ return; }
+    armWatchdog();
+    const type=msg.metadata&&msg.metadata.message_type;
+    if(type==="session_welcome"){
+      sessionId=msg.payload.session.id;
+      kaTimeout=msg.payload.session.keepalive_timeout_seconds||30;
+      setWs("connected","on"); backoff=1000;
+      log("session "+sessionId.slice(0,10)+"… — subscribing","s");
+      if(!url) subscribeAll();           // reconnect URLs keep existing subs
+      else { subs=3; pill("#pillSubs","subs: 3/3 (moved)","on"); }
+      armWatchdog();
+    }
+    else if(type==="session_keepalive"){ /* healthy */ }
+    else if(type==="session_reconnect"){
+      const next=msg.payload.session.reconnect_url;
+      log("Twitch asked us to move connection","w");
+      connectEventSub(next);
+    }
+    else if(type==="revocation"){
+      const s=msg.payload.subscription||{};
+      log(`subscription revoked: ${s.type} (${s.status}) — token or scope problem`,"e");
+      pill("#pillSubs","subs: revoked","off");
+    }
+    else if(type==="notification"){
+      const st=msg.metadata.subscription_type, e=msg.payload.event;
+      if(st==="channel.hype_train.begin") onBegin(e);
+      else if(st==="channel.hype_train.progress") onProgress(e);
+      else if(st==="channel.hype_train.end") onEnd(e);
+    }
+  };
+  ws.onerror=()=>log("socket error","e");
+  ws.onclose=ev=>{
+    if(closing){ setWs("disconnected","idle"); return; }
+    log(`socket closed (${ev.code}${ev.reason?": "+ev.reason:""})`,"w");
+    setWs("reconnecting","warn");
+    retry();
+  };
+}
+function retry(){
+  clearTimeout(watchdog);
+  const wait=Math.min(backoff,30000);
+  log(`reconnecting in ${Math.round(wait/1000)}s`);
+  setTimeout(()=>{ if(!closing) connectEventSub(); }, wait);
+  backoff=Math.min(backoff*2,30000);
+}
+function armWatchdog(){
+  clearTimeout(watchdog);
+  watchdog=setTimeout(()=>{
+    log("no keepalive — connection looks dead, reconnecting","w");
+    try{ if(ws){ws.onclose=null; ws.close();} }catch(e){}
+    connectEventSub();
+  },(kaTimeout+10)*1000);
+}
+function disconnect(){
+  closing=true; clearTimeout(watchdog);
+  try{ if(ws){ ws.close(); } }catch(e){}
+  ws=null; setWs("disconnected","idle"); pill("#pillSubs","subs: 0/3","idle");
+  log("disconnected");
+}
+
+async function subscribeAll(){
+  const types=["channel.hype_train.begin","channel.hype_train.progress","channel.hype_train.end"];
+  subs=0;
+  for(const type of types){
+    try{
+      await helix("eventsub/subscriptions",{method:"POST",body:{
+        type, version:"2",                               // v1 is retired by Twitch
+        condition:{broadcaster_user_id:cfg.userId},
+        transport:{method:"websocket",session_id:sessionId}
+      }});
+      subs++;
+      log("subscribed "+type,"s");
+    }catch(e){
+      if(/409/.test(e.message)){ subs++; log("already subscribed "+type); }
+      else{
+        log(`subscribe ${type} failed: ${e.message}`,"e");
+        if(/403/.test(e.message)) log("tip: token is missing channel:read:hype_train","w");
+        if(/400/.test(e.message)) log("tip: the token's user must be the broadcaster","w");
+      }
+    }
+  }
+  pill("#pillSubs",`subs: ${subs}/3`,subs===3?"on":(subs?"warn":"off"));
+  hydrate();
+}
+
+/* ----------------------------- event handling ----------------------------- */
+function readEvent(e){
+  const top=(e.top_contributions||[]).slice().sort((a,b)=>(b.total||0)-(a.total||0))[0];
+  return {
+    id:e.id, level:e.level||1,
+    progress:e.progress||0, goal:e.goal||0, total:e.total||0,
+    type:e.type||"regular", shared:!!e.is_shared_train,
+    expiresAt:e.expires_at? Date.parse(e.expires_at): 0,
+    top: top? {name:top.user_name||top.user_login,total:top.total,type:top.type}: null,
+    ended:false
+  };
+}
+function seenBefore(id){
+  try{ return localStorage.getItem(LS_SEEN)===id; }catch(e){ return false; }
+}
+function markSeen(id){ try{ localStorage.setItem(LS_SEEN,id); }catch(e){} }
+
+function onBegin(e,opts){
+  const quiet = opts&&opts.quiet;
+  const fresh = !train || train.id!==e.id;
+  train = readEvent(e);
+  if(fresh) fired=new Set();
+  clearTimeout(hideTimer);
+  applyStyle(); renderOverlay(); pulse("pop");
+  pill("#pillTrain",`train: Lv ${train.level} · ${pct()}%`,"on");
+  if(!quiet) log(`HYPE TRAIN BEGIN — level ${train.level}, ${train.progress}/${train.goal}`,"s");
+
+  if(quiet || seenBefore(train.id)){
+    // rehydrated mid-train (OBS refresh): don't re-announce, and don't replay past milestones
+    markSeen(train.id);
+    thresholds().forEach(t=>{ if(pct()>=t) fired.add(train.level+":"+t); });
+    return;
+  }
+  markSeen(train.id);
+  if(cfg.onStart) queueChat(tpl(cfg.startTpl,ctx()),"start");
+  checkMilestones();
+}
+
+function onProgress(e,opts){
+  const before = train? {level:train.level,pct:pct(),id:train.id,top:train.top} : null;
+  if(!train || train.id!==e.id){ return onBegin(e); }   // progress can arrive before begin
+  train=readEvent(e);
+  // not every update carries contributor data — don't forget who we already knew
+  if(!train.top && before && before.top) train.top=before.top;
+  clearTimeout(hideTimer);
+  applyStyle();
+  // Streamer.bot tells us outright; direct Twitch we infer from the level change
+  const levelled = opts&&("levelUp" in opts) ? opts.levelUp : (before && e.level>before.level);
+  renderOverlay();
+  pulse(levelled?"levelup":"pop");
+  pill("#pillTrain",`train: Lv ${train.level} · ${pct()}%`,"on");
+  log(`progress — level ${train.level}, ${train.progress}/${train.goal} (${pct()}%)`);
+  if(levelled && cfg.onLevelUp) queueChat(tpl(cfg.levelUpTpl,ctx()),"level up");
+  checkMilestones();
+}
+
+function onEnd(e){
+  const t=readEvent(e);
+  if(train) { train.level=t.level; train.total=t.total; if(t.top) train.top=t.top; }
+  else train=t;
+  train.ended=true;
+  renderOverlay();
+  log(`HYPE TRAIN END — level ${t.level}, ${t.total} points`,"s");
+  pill("#pillTrain","train: ended","idle");
+  if(cfg.onEnd) queueChat(tpl(cfg.endTpl,ctx({percent:100})),"end");
+  clearTimeout(hideTimer);
+  hideTimer=setTimeout(()=>{ train=null; fired=new Set(); applyStyle(); renderOverlay();
+    pill("#pillTrain","no train","idle"); }, (+cfg.hideAfterEnd||0)*1000);
+}
+
+function thresholds(){
+  return String(cfg.milestones||"").split(/[,\s]+/).map(n=>parseInt(n,10))
+    .filter(n=>n>0&&n<=100).sort((a,b)=>a-b);
+}
+function checkMilestones(){
+  if(!cfg.onMilestone||!train||train.ended) return;
+  const p=pct();
+  for(const t of thresholds()){
+    const key=train.level+":"+t;
+    if(p>=t && !fired.has(key)){
+      fired.add(key);
+      pulse("mile");
+      queueChat(tpl(cfg.milestoneTpl,ctx({percent:t})),`${t}% of level ${train.level}`);
+    }
+  }
+}
+
+/* ----------------------------- rehydrate (mid-train reload) ----------------------------- */
+async function hydrate(){
+  if(!cfg.token||!cfg.userId) return;
+  try{
+    const d=await helix("hypetrain/status?broadcaster_id="+cfg.userId);
+    const row=(d.data&&d.data[0])||{};
+    if(row.all_time_high) ath={level:row.all_time_high.level,total:row.all_time_high.total};
+    if(row.current){
+      log("picked up a Hype Train already in progress","s");
+      onBegin(row.current,{quiet:true});
+    }else{
+      log("no Hype Train running right now");
+      renderOverlay();
+    }
+  }catch(e){
+    log("status check failed: "+e.message,"w");
+  }
+}
+
+/* ----------------------------- clock ----------------------------- */
+setInterval(()=>{
+  if(!train||train.ended) return;
+  if(cfg.showTimer) {
+    const el=$("#htTimer");
+    if(el && el.style.display!=="none") el.textContent=mmss(train.expiresAt-Date.now());
+  }
+  // safety net: if a train expires and no end event arrives, fade it out
+  if(train.expiresAt && Date.now()>train.expiresAt+20000){
+    log("train expired with no end event — hiding","w");
+    train.ended=true; renderOverlay();
+    clearTimeout(hideTimer);
+    hideTimer=setTimeout(()=>{train=null;applyStyle();renderOverlay();pill("#pillTrain","no train","idle");},
+      (+cfg.hideAfterEnd||0)*1000);
+  }
+},250);
+
+/* =========================================================================
+   CONFIG UI (skipped entirely in OBS mode)
+   ========================================================================= */
+function buildForm(where,list){
+  const root=$(where); if(!root) return;
+  root.innerHTML="";
+  list.forEach(f=>{
+    const row=document.createElement("div"); row.className="row"; row.id="row_"+f.k;
+    const lab=document.createElement("label"); lab.textContent=f.l; lab.htmlFor="f_"+f.k;
+    const ctl=document.createElement("div"); ctl.className="ctl";
+    let input, valEl;
+
+    if(f.t==="select"){
+      input=document.createElement("select");
+      f.o.forEach(([v,t])=>{const o=document.createElement("option");o.value=v;o.textContent=t;input.appendChild(o);});
+      input.value=cfg[f.k];
+    } else if(f.t==="check"){
+      input=document.createElement("input"); input.type="checkbox"; input.checked=!!cfg[f.k];
+      ctl.style.justifyContent="flex-start";
+    } else if(f.t==="range"){
+      input=document.createElement("input"); input.type="range";
+      input.min=f.min; input.max=f.max; input.step=f.step||1; input.value=cfg[f.k];
+      valEl=document.createElement("span"); valEl.className="val";
+      valEl.textContent=cfg[f.k]+(f.u||"");
+    } else if(f.t==="color"){
+      input=document.createElement("input"); input.type="color"; input.value=cfg[f.k];
+      ctl.style.justifyContent="flex-start";
+    } else if(f.t==="area"){
+      input=document.createElement("textarea"); input.value=cfg[f.k];
+      row.style.alignItems="flex-start"; lab.style.paddingTop="6px";
+    } else {
+      input=document.createElement("input"); input.type="text"; input.value=cfg[f.k];
+      if(f.ph) input.placeholder=f.ph;
+    }
+    input.id="f_"+f.k;
+
+    const onChange=()=>{
+      let v;
+      if(f.t==="check") v=input.checked;
+      else if(f.t==="range") v=parseFloat(input.value);
+      else v=input.value;
+      cfg[f.k]=v;
+      if(valEl) valEl.textContent=(f.step&&f.step<1? v.toFixed(2): v)+(f.u||"");
+      saveCfg(); applyStyle(); renderOverlay(); renderChatPreview(); refreshChatPill(); applySourceUI();
+    };
+    input.addEventListener("input",onChange);
+    input.addEventListener("change",onChange);
+
+    ctl.appendChild(input);
+    if(valEl) ctl.appendChild(valEl);
+    row.appendChild(lab); row.appendChild(ctl);
+    root.appendChild(row);
+  });
+}
+
+function renderChatPreview(){
+  const box=$("#chatPrev"); if(!box) return;
+  const demo = train || {level:3,progress:1200,goal:2400,total:9800,type:"regular",shared:false,
+    top:{name:"CoolViewer42",total:5000,type:"bits"},expiresAt:Date.now()+185000};
+  const save=train; train=demo;
+  const c50=ctx({percent:50});
+  const rows=[];
+  if(cfg.onStart) rows.push(["on start",tpl(cfg.startTpl,ctx())]);
+  if(cfg.onMilestone) thresholds().forEach(t=>rows.push([`at ${t}%`,tpl(cfg.milestoneTpl,ctx({percent:t}))]));
+  if(cfg.onLevelUp) rows.push(["on level up",tpl(cfg.levelUpTpl,ctx({percent:8}))]);
+  if(cfg.onEnd) rows.push(["on end",tpl(cfg.endTpl,ctx({percent:100}))]);
+  train=save;
+  const how = cfg.source==="streamerbot"
+    ? (cfg.sbChatVia==="action" ? `via action "${cfg.sbActionName}"` : "via SendMessage")
+    : (cfg.chatMode==="announcement" ? "announcement ("+cfg.announceColor+")" : "normal message");
+  box.innerHTML = rows.length
+    ? rows.map(([k,v])=>`<div class="ann">${esc(v)}</div><div class="meta">${esc(k)} · ${v.length}/500 chars · ${esc(how)}</div>`).join('<div style="height:9px"></div>')
+    : '<div class="meta">All chat messages are turned off.</div>';
+}
+/* Show only the controls that matter for the chosen source. */
+function applySourceUI(){
+  if(OBS) return;
+  const sb = cfg.source==="streamerbot";
+  const show=(sel,on)=>{ const el=$(sel); if(el) el.style.display = on? "" : "none"; };
+  show("#cardSb",sb); show("#cardTwitch",!sb);
+  // chat delivery options differ per source
+  show("#row_chatMode",!sb); show("#row_announceColor",!sb);
+  show("#row_sbActionName", sb && cfg.sbChatVia==="action");
+  show("#row_sbArgName",    sb && cfg.sbChatVia==="action");
+  show("#row_sbPlatform",   sb && cfg.sbChatVia==="sendmessage");
+  show("#row_sbAsBot",      sb && cfg.sbChatVia==="sendmessage");
+  const pick=$("#srcPick"); if(pick&&pick.value!==cfg.source) pick.value=cfg.source;
+  renderAuthBox();
+  const warn=$("#obsWarn");
+  if(warn) warn.innerHTML = sb
+    ? `<b>Nothing secret in the URL</b> unless you set a WebSocket password — Streamer.bot keeps your Twitch `+
+      `authorisation on its side. If you did set a password, the OBS URL carries it, so don't share that URL on stream.`
+    : `<b>Keep this URL private.</b> It carries your Twitch token so OBS can authenticate without a login screen. `+
+      `Don't show the OBS source properties, this settings page, or the file on stream, and don't share the URL. `+
+      `If it ever leaks, go to <code>twitch.tv/settings/connections</code> and disconnect the app to kill the token.`;
+  const hint=$("#srcHint");
+  if(hint) hint.innerHTML = sb
+    ? "Streamer.bot already holds your Twitch authorisation, so this file needs no client ID and stores no token. Streamer.bot must be running whenever you stream."
+    : "The overlay talks to Twitch itself. Needs your own app client ID and a token, but nothing else has to be running.";
+}
+function refreshChatPill(){
+  if(!cfg.chatEnabled) return pill("#pillChat","chat: off","idle");
+  const bits=[]; if(cfg.onStart)bits.push("start"); if(cfg.onMilestone)bits.push(thresholds().join("/")+"%");
+  if(cfg.onLevelUp)bits.push("levels"); if(cfg.onEnd)bits.push("end");
+  pill("#pillChat","chat: "+(bits.join(" ")||"nothing"),"on");
+}
+function renderAuthBox(){
+  const box=$("#authBox"); if(!box) return;
+  if(cfg.source==="streamerbot"){
+    box.innerHTML=`<div class="okbox">Using <b>Streamer.bot</b> as the source — this file holds no Twitch client ID and no token. `+
+      `Make sure Streamer.bot is running, its WebSocket Server is enabled, and it's on <b>v1.0.2+</b>.</div>`;
+    return;
+  }
+  if(cfg.token&&cfg.userId){
+    box.innerHTML=`<div class="okbox">Connected as <b>${esc(cfg.login)}</b> (channel id ${esc(cfg.userId)}). `+
+      `Token stored in this browser. Press <b>Connect</b> to start listening.</div>`;
+  }else{
+    box.innerHTML=`<div class="warnbox">Not connected yet — do step 1 below. Hype Trains only happen on Affiliate/Partner channels, and the token must be the broadcaster's own.</div>`;
+  }
+  const sl=$("#scopeList");
+  if(sl){
+    sl.innerHTML = (cfg.scopes&&cfg.scopes.length)
+      ? SCOPES.map(s=>`<span class="pill ${cfg.scopes.includes(s)?"on":"off"}">${s}</span>`).join("")
+      : "";
+  }
+}
+
+/* ----------------------------- simulator ----------------------------- */
+function simEvent(over){
+  const base={id:"sim-"+(train&&String(train.id).startsWith("sim")?String(train.id).slice(4):Date.now()),
+    level:1,progress:0,goal:1800,total:0,type:"regular",is_shared_train:false,
+    expires_at:new Date(Date.now()+300000).toISOString(),
+    top_contributions:[{user_name:"CoolViewer42",total:5000,type:"bits"},{user_name:"SubFriend",total:1500,type:"subscription"}]};
+  return Object.assign(base,over||{});
+}
+function withTestGate(fn){
+  // simulated events must not post to chat unless the user opted in
+  const real=cfg.chatEnabled;
+  if(!cfg.allowChatInTest) cfg.chatEnabled=false;
+  try{ fn(); } finally { cfg.chatEnabled=real; }
+}
+function simStart(){
+  simTick=0;
+  withTestGate(()=>{
+    const id="sim-"+Date.now();
+    try{ localStorage.removeItem(LS_SEEN); }catch(e){}
+    onBegin(simEvent({id,level:1,progress:120,goal:1800,total:120}));
+  });
+  log("[test] train started");
+}
+function simAdd(delta){
+  if(!train||train.ended) return simStart();
+  withTestGate(()=>{
+    let goal=train.goal||1800;
+    let prog=Math.round(train.progress + goal*(delta/100));
+    let level=train.level, total=train.total+Math.round(goal*(delta/100));
+    while(prog>=goal){ prog-=goal; level++; goal=Math.round(goal*1.35); }
+    onProgress(simEvent({id:train.id,level,progress:prog,goal,total,
+      expires_at:new Date(Date.now()+300000).toISOString()}));
+  });
+}
+function simTo(p){
+  if(!train||train.ended) simStart();
+  withTestGate(()=>{
+    const goal=train.goal||1800, prog=Math.round(goal*p/100);
+    // keep the running total coherent with the new progress
+    onProgress(simEvent({id:train.id,level:train.level,progress:prog,goal,
+      total:Math.max(0,train.total-train.progress)+prog,
+      expires_at:new Date(Date.now()+300000).toISOString()}));
+  });
+}
+function simLevelUp(){
+  if(!train||train.ended) simStart();
+  withTestGate(()=>{
+    const goal=Math.round((train.goal||1800)*1.35), prog=Math.round(goal*.08);
+    onProgress(simEvent({id:train.id,level:train.level+1,progress:prog,goal,
+      total:train.total+Math.max(0,train.goal-train.progress)+prog,
+      expires_at:new Date(Date.now()+300000).toISOString()}));
+  });
+}
+function simEnd(){
+  if(!train) simStart();
+  withTestGate(()=>{
+    onEnd(simEvent({id:train.id,level:train.level,total:train.total,progress:0,goal:0}));
+  });
+  log("[test] train ended");
+}
+function toggleLoop(){
+  if(simLoop){ clearInterval(simLoop); simLoop=null; $("#simLoop").textContent="Auto demo"; return; }
+  $("#simLoop").textContent="Stop demo";
+  simStart();
+  simLoop=setInterval(()=>{
+    simTick++;
+    if(simTick%14===0) { simEnd(); setTimeout(simStart,2500); }
+    else simAdd(9);
+  },1200);
+}
+
+/* ----------------------------- OBS url ----------------------------- */
+function obsUrl(){
+  const base=location.href.split("#")[0].split("?")[0];
+  return base+"?obs=1&cfg="+encodeCfg(cfg);
+}
+async function copy(text){
+  try{ await navigator.clipboard.writeText(text); return true; }catch(e){ return false; }
+}
+
+/* ----------------------------- wiring ----------------------------- */
+function wire(){
+  $("#authClientId").value=cfg.clientId||"";
+  $("#authToken").value=cfg.token||"";
+
+  $("#btnAuthUrl").onclick=()=>{
+    const cid=$("#authClientId").value.trim();
+    if(!cid) return alert("Paste your app's Client ID first.");
+    cfg.clientId=cid; saveCfg();
+    const redirect = location.protocol==="file:" ? "http://localhost:3000" : location.href.split("?")[0];
+    const u="https://id.twitch.tv/oauth2/authorize?response_type=token"
+      +"&client_id="+encodeURIComponent(cid)
+      +"&redirect_uri="+encodeURIComponent(redirect)
+      +"&scope="+encodeURIComponent(SCOPES.join(" "))
+      +"&force_verify=true";
+    log("opening Twitch authorize — redirect must be registered as: "+redirect,"w");
+    window.open(u,"_blank","noopener");
+    alert("Approve on Twitch. You'll be sent to:\n\n"+redirect+"\n\n"+
+      "That page probably won't load — that's fine. Copy the WHOLE URL from the address bar "+
+      "and paste it into the Token field, then press \"Validate & save\".");
+  };
+
+  $("#btnShowTok").onclick=()=>{
+    const i=$("#authToken");
+    i.type = i.type==="password" ? "text":"password";
+    $("#btnShowTok").textContent = i.type==="password" ? "Show":"Hide";
+  };
+
+  $("#btnValidate").onclick=async()=>{
+    const b=$("#btnValidate"); b.disabled=true; b.textContent="Checking…";
+    try{
+      const d=await validateToken($("#authToken").value);
+      $("#authToken").value=cfg.token; $("#authClientId").value=cfg.clientId;
+      log(`token OK — ${d.login} (id ${d.user_id}), expires in ${Math.round((d.expires_in||0)/86400)} days`,"s");
+      const missing=SCOPES.filter(s=>!(d.scopes||[]).includes(s));
+      if(missing.includes("channel:read:hype_train"))
+        log("missing channel:read:hype_train — hype train events will NOT arrive","e");
+      if(missing.length) log("missing scopes: "+missing.join(", "),"w");
+      renderAuthBox();
+      connectEventSub();
+    }catch(e){ log("validate failed: "+e.message,"e"); alert("Token problem: "+e.message); }
+    finally{ b.disabled=false; b.textContent="Validate & save"; }
+  };
+
+  $("#srcPick").value=cfg.source;
+  $("#srcPick").onchange=e=>{
+    try{ disconnect(); sbDisconnect(); }catch(err){}
+    cfg.source=e.target.value; saveCfg(); applySourceUI(); renderChatPreview();
+    log("data source: "+(cfg.source==="streamerbot"?"Streamer.bot":"Twitch direct"));
+  };
+  $("#btnSbConnect").onclick=()=>sbConnect();
+  $("#btnSbDisconnect").onclick=()=>sbDisconnect();
+  $("#btnSbActions").onclick=async()=>{
+    try{
+      const r=await sbSend({request:"GetActions"},"getactions");
+      const list=(r&&r.actions)||[];
+      log(`Streamer.bot has ${list.length} actions`+(list.length?": "+list.slice(0,40).map(a=>a.name).join(", "):""),"s");
+    }catch(e){ log("could not list actions: "+e.message,"e"); }
+  };
+
+  $("#btnConnect").onclick=()=>connectEventSub();
+  $("#btnDisconnect").onclick=()=>disconnect();
+  $("#btnClearLog").onclick=()=>{$("#log").innerHTML="";};
+
+  $("#btnApiTest").onclick=async()=>{
+    if(cfg.source==="streamerbot"){
+      log("in Streamer.bot mode there's no Twitch API call to test — use Connect and List actions","w");
+      return;
+    }
+    log("testing API access…");
+    try{ const u=await helix("users?id="+cfg.userId);
+      log("helix users OK — "+((u.data&&u.data[0]&&u.data[0].display_name)||"?"),"s"); }
+    catch(e){ log("helix users failed: "+e.message,"e"); }
+    await hydrate();
+  };
+
+  $("#btnTestChat").onclick=()=>{
+    if(!confirm("Send a real message to your Twitch chat now?")) return;
+    const save=cfg.chatEnabled; cfg.chatEnabled=true;
+    const demo = train || {level:3,progress:1200,goal:2400,total:9800,type:"regular",shared:false,
+      top:{name:"CoolViewer42",total:5000,type:"bits"},expiresAt:Date.now()+185000};
+    const s=train; train=demo;
+    queueChat(tpl(cfg.milestoneTpl,ctx({percent:50})),"manual test");
+    train=s; cfg.chatEnabled=save;
+  };
+
+  $("#simStart").onclick=simStart;
+  $("#simAdd").onclick=()=>simAdd(12);
+  $("#simLevel").onclick=simLevelUp;
+  $("#simMile").onclick=()=>simTo(50);
+  $("#simEnd").onclick=simEnd;
+  $("#simLoop").onclick=toggleLoop;
+
+  $("#btnObsUrl").onclick=async()=>{
+    const u=obsUrl();
+    $("#obsUrl").textContent=u;
+    const ok=await copy(u);
+    log(ok?"OBS URL copied to clipboard":"could not copy — select the URL below and copy it manually",ok?"s":"w");
+  };
+  $("#btnOpenOverlay").onclick=()=>window.open(obsUrl(),"_blank","noopener");
+
+  $("#btnExport").onclick=async()=>{
+    const out={...cfg}; delete out.token; delete out.sbPassword;  // no secrets in an exported file
+    const json=JSON.stringify(out,null,2);
+    const ok=await copy(json);
+    $("#obsUrl").textContent=json;
+    log(ok?"settings copied (token excluded)":"settings shown below","s");
+  };
+  $("#btnImport").onclick=()=>{
+    const s=prompt("Paste exported settings JSON:");
+    if(!s) return;
+    try{
+      const o=JSON.parse(s);
+      delete o.token; delete o.userId; delete o.login;
+      cfg={...cfg,...o}; saveCfg(); boot(true);
+      log("settings imported","s");
+    }catch(e){ alert("That isn't valid JSON."); }
+  };
+  $("#btnReset").onclick=()=>{
+    if(!confirm("Reset all styling and chat settings? Your token stays.")) return;
+    const keep={token:cfg.token,clientId:cfg.clientId,userId:cfg.userId,login:cfg.login,scopes:cfg.scopes};
+    cfg={...DEFAULTS,...keep}; saveCfg(); boot(true); log("reset to defaults","w");
+  };
+}
+
+/* ----------------------------- boot ----------------------------- */
+function boot(rebuild){
+  if(!OBS){
+    document.body.classList.add("config");
+    buildForm("#formLayout",FIELDS.layout);
+    buildForm("#formStyle",FIELDS.style);
+    buildForm("#formShow",FIELDS.show);
+    buildForm("#formChat",FIELDS.chat);
+    buildForm("#formSb",FIELDS.sb);
+    buildForm("#formMap",FIELDS.map);
+    renderChatPreview(); refreshChatPill(); renderAuthBox(); applySourceUI();
+    if(!rebuild) wire();
+    $("#authClientId").value=cfg.clientId||"";
+    $("#authToken").value=cfg.token||"";
+  }
+  applyStyle(); renderOverlay();
+}
+
+loadCfg();
+
+// Catch an implicit-flow redirect landing on this page itself
+(function(){
+  const h=location.hash||"";
+  if(h.includes("access_token=")){
+    const t=h.match(/access_token=([^&]+)/);
+    if(t){
+      history.replaceState(null,"",location.pathname+location.search);
+      setTimeout(async()=>{
+        try{ await validateToken(t[1]); renderAuthBox();
+          const ti=$("#authToken"); if(ti) ti.value=cfg.token;
+          log("token picked up from the redirect","s"); connectEventSub();
+        }catch(e){ log("auto token failed: "+e.message,"e"); }
+      },60);
+    }
+  }
+})();
+
+boot(false);
+
+// In OBS, connect as soon as the page loads
+if(OBS){
+  if(cfg.source==="streamerbot") sbConnect();
+  else if(cfg.token && cfg.userId) connectEventSub();
+}
+
+// expose a few hooks for testing
+window.__ht={get cfg(){return cfg},get train(){return train},onBegin,onProgress,onEnd,
+  simStart,simAdd,simTo,simLevelUp,simEnd,chatBar,tpl,ctx,encodeCfg,decodeCfg,obsUrl,
+  get queue(){return chatQueue},thresholds,pct,
+  // streamer.bot internals, exposed for testing
+  sbConnect,sbDisconnect,sbUrl,sbAuthString,sha256b64,sbToTwitchShape,flatten,
+  handleSbHypeTrain,applySourceUI,deliverChat,boot};
+</script>
+</body>
+</html>
