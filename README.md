@@ -11,7 +11,7 @@
 [![OBS](https://img.shields.io/badge/OBS-Browser%20Source-302E31?logo=obsstudio&logoColor=white)](https://obsproject.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-<img src="docs/overlay.png" alt="The Hype Train overlay showing level 1 at 50%" width="640">
+<img src="[docs/overlay.png](https://github.com/MrrZed0/Twitch-Hype-Train-Overlay/blob/main/overlay.png?raw=true)" alt="The Hype Train overlay showing level 1 at 50%" width="640">
 
 </div>
 
